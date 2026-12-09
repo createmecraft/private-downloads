@@ -1,0 +1,12 @@
+{
+  "name": "private-photo-gallery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A password-protected photo gallery backed by a private GitHub repository.",
+  "scripts": {
+    "dev": "netlify dev"
+  },
+  "devDependencies": {
+    "netlify-cli": "^23.0.0"
+  }
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="A private personal photo gallery">
+  <title>My Gallery</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main id="login-screen" class="login-screen">
+    <section class="login-card">
+      <div class="lock-mark" aria-hidden="true">✳</div>
+      <p class="eyebrow">PERSONAL SPACE</p>
+      <h1>Your memories.<br><span>Your space.</span></h1>
+      <p class="muted">Enter your password to open your gallery.</p>
+      <form id="login-form">
+        <label class="sr-only" for="password">Gallery password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+        <button type="submit" id="login-button">Unlock gallery <span>↗</span></button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+      <p class="fine-print">Private photo collection</p>
+    </section>
+  </main>
+
+  <main id="gallery-screen" class="gallery-screen" hidden>
+    <header class="topbar">
+      <a class="wordmark" href="/" aria-label="Gallery home"><span class="wordmark-icon">✳</span> moments</a>
+      <div class="top-actions">
+        <span id="photo-count" class="count-label"></span>
+        <button id="logout-button" class="quiet-button" type="button">Lock gallery <span>↗</span></button>
+      </div>
+    </header>
+    <section class="gallery-heading">
+      <div>
+        <p class="eyebrow">YOUR PERSONAL COLLECTION</p>
+        <h1>All photos<span class="heading-period">.</span></h1>
+        <p class="muted">A little place for everything worth remembering.</p>
+      </div>
+      <div class="gallery-tools">
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search photos" autocomplete="off"></label>
+        <select id="sort" aria-label="Sort photos">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="name">Name</option>
+        </select>
+      </div>
+    </section>
+    <section id="photo-grid" class="photo-grid" aria-label="Photos"></section>
+    <div id="empty-state" class="empty-state" hidden>
+      <div class="empty-icon">▧</div>
+      <h2>No photos found</h2>
+      <p class="muted">Add images to the photos folder in your private GitHub repository.</p>
+    </div>
+    <footer class="footer-note">YOUR PHOTOS · YOUR PRIVATE SPACE</footer>
+  </main>
+
+  <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
+    <button id="close-viewer" class="viewer-close" aria-label="Close photo viewer">×</button>
+    <button id="previous-photo" class="viewer-arrow previous" aria-label="Previous photo">‹</button>
+    <figure class="viewer-figure">
+      <img id="viewer-image" alt="">
+      <figcaption id="viewer-caption"></figcaption>
+    </figure>
+    <button id="next-photo" class="viewer-arrow next" aria-label="Next photo">›</button>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
