@@ -6,9 +6,9 @@ let photos = [];
 let visiblePhotos = [];
 let currentIndex = 0;
 
-// In-memory image cache
 const objectUrls = new Map();
 const pendingRequests = new Map();
+
 const MAX_CACHED_IMAGES = 50;
 const MAX_CONCURRENT_DOWNLOADS = 4;
 
@@ -19,9 +19,9 @@ let viewerRequestId = 0;
 let sessionGeneration = 0;
 let touchStartX = null;
 
-// -----------------------------
+// ==========================================
 // API
-// -----------------------------
+// ==========================================
 
 async function api(path, options = {}) {
   const response = await fetch(`${API}/${path}`, {
@@ -40,9 +40,9 @@ async function api(path, options = {}) {
   return data;
 }
 
-// -----------------------------
-// Authentication
-// -----------------------------
+// ==========================================
+// AUTHENTICATION
+// ==========================================
 
 function showLogin() {
   $("gallery-screen").hidden = true;
@@ -78,8 +78,10 @@ $("login-form").addEventListener("submit", async (event) => {
     });
 
     await showGallery();
+
   } catch (err) {
     error.textContent = err.message;
+
   } finally {
     button.disabled = false;
     button.innerHTML = 'Unlock gallery <span>↗</span>';
@@ -92,15 +94,16 @@ $("logout-button").addEventListener("click", async () => {
   } catch (_) {}
 
   clearObjectUrls();
+
   photos = [];
   visiblePhotos = [];
 
   showLogin();
 });
 
-// -----------------------------
-// Image cache
-// -----------------------------
+// ==========================================
+// IMAGE CACHE
+// ==========================================
 
 function clearObjectUrls() {
   sessionGeneration++;
@@ -119,28 +122,28 @@ function clearObjectUrls() {
   }
 }
 
-function touchCache(sha) {
-  const url = objectUrls.get(sha);
+function touchCache(key) {
+  const url = objectUrls.get(key);
 
   if (!url) return null;
 
   // Move recently used images to the end.
-  objectUrls.delete(sha);
-  objectUrls.set(sha, url);
+  objectUrls.delete(key);
+  objectUrls.set(key, url);
 
   return url;
 }
 
-function cacheImage(sha, url) {
-  if (objectUrls.has(sha)) {
+function cacheImage(key, url) {
+  if (objectUrls.has(key)) {
     URL.revokeObjectURL(url);
-    touchCache(sha);
+    touchCache(key);
     return;
   }
 
-  objectUrls.set(sha, url);
+  objectUrls.set(key, url);
 
-  // Limit memory usage.
+  // Remove oldest cached images when memory limit is reached.
   while (objectUrls.size > MAX_CACHED_IMAGES) {
     const oldestKey = objectUrls.keys().next().value;
     const oldestUrl = objectUrls.get(oldestKey);
@@ -150,65 +153,9 @@ function cacheImage(sha, url) {
   }
 }
 
-function getPhotoUrl(photo) {
-  const cached = touchCache(photo.sha);
-
-  if (cached) {
-    return Promise.resolve(cached);
-  }
-
-  if (pendingRequests.has(photo.sha)) {
-    return pendingRequests.get(photo.sha);
-  }
-
-  const generation = sessionGeneration;
-
-  const promise = new Promise((resolve, reject) => {
-    downloadQueue.push(async () => {
-      try {
-        const response = await fetch(
-          `${API}/image?sha=${encodeURIComponent(photo.sha)}`,
-          {
-            credentials: "same-origin",
-            cache: "no-store"
-          }
-        );
-
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.error || "Could not load photo.");
-        }
-
-        const blob = await response.blob();
-
-        if (generation !== sessionGeneration) {
-          reject(new Error("Gallery session ended."));
-          return;
-        }
-
-        const url = URL.createObjectURL(blob);
-
-        cacheImage(photo.sha, url);
-        resolve(url);
-
-      } catch (error) {
-        reject(error);
-      }
-    });
-  });
-
-  pendingRequests.set(photo.sha, promise);
-
-  promise.finally(() => {
-    if (pendingRequests.get(photo.sha) === promise) {
-      pendingRequests.delete(photo.sha);
-    }
-  }).catch(() => {});
-
-  processDownloadQueue();
-
-  return promise;
-}
+// ==========================================
+// DOWNLOAD QUEUE
+// ==========================================
 
 function processDownloadQueue() {
   while (
@@ -228,14 +175,88 @@ function processDownloadQueue() {
   }
 }
 
-// -----------------------------
-// Load photos
-// -----------------------------
+// ==========================================
+// COMPRESSED IMAGE DELIVERY
+// ==========================================
+
+async function getPhotoUrl(photo, variant = "display") {
+  if (!["thumb", "display"].includes(variant)) {
+    throw new Error("Invalid image variant.");
+  }
+
+  const cacheKey = `${photo.sha}:${variant}`;
+
+  const cached = touchCache(cacheKey);
+
+  if (cached) return cached;
+
+  if (pendingRequests.has(cacheKey)) {
+    return pendingRequests.get(cacheKey);
+  }
+
+  const generation = sessionGeneration;
+
+  const promise = new Promise((resolve, reject) => {
+    downloadQueue.push(async () => {
+      try {
+        const response = await fetch(
+          `${API}/image?sha=${encodeURIComponent(photo.sha)}&variant=${variant}`,
+          {
+            credentials: "same-origin",
+            cache: "no-store"
+          }
+        );
+
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+
+          throw new Error(
+            data.error || "Could not load photo."
+          );
+        }
+
+        const blob = await response.blob();
+
+        if (generation !== sessionGeneration) {
+          reject(new Error("Gallery session ended."));
+          return;
+        }
+
+        const url = URL.createObjectURL(blob);
+
+        cacheImage(cacheKey, url);
+
+        resolve(url);
+
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+
+  pendingRequests.set(cacheKey, promise);
+
+  promise.finally(() => {
+    if (pendingRequests.get(cacheKey) === promise) {
+      pendingRequests.delete(cacheKey);
+    }
+  }).catch(() => {});
+
+  processDownloadQueue();
+
+  return promise;
+}
+
+// ==========================================
+// LOAD PHOTOS
+// ==========================================
 
 async function loadPhotos() {
   const grid = $("photo-grid");
 
-  grid.innerHTML = '<p class="muted">Loading your photos…</p>';
+  grid.innerHTML =
+    '<p class="muted">Loading your photos…</p>';
+
   $("empty-state").hidden = true;
 
   try {
@@ -249,7 +270,8 @@ async function loadPhotos() {
     renderPhotos();
 
   } catch (err) {
-    grid.innerHTML = `<p class="error">${escapeHtml(err.message)}</p>`;
+    grid.innerHTML =
+      `<p class="error">${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -263,9 +285,9 @@ function escapeHtml(value) {
   }[c]));
 }
 
-// -----------------------------
-// Lazy loading
-// -----------------------------
+// ==========================================
+// LAZY LOADING
+// ==========================================
 
 function setupImageObserver() {
   if (imageObserver) {
@@ -282,6 +304,7 @@ function setupImageObserver() {
 
       loadGridImage(img);
     });
+
   }, {
     rootMargin: "500px 0px",
     threshold: 0.01
@@ -300,7 +323,8 @@ async function loadGridImage(img) {
 
     if (!photo) return;
 
-    const url = await getPhotoUrl(photo);
+    // Grid uses lightweight WebP thumbnails.
+    const url = await getPhotoUrl(photo, "thumb");
 
     if (!img.isConnected) return;
 
@@ -309,6 +333,8 @@ async function loadGridImage(img) {
     if (img.decode) {
       await img.decode().catch(() => {});
     }
+
+    if (!img.isConnected) return;
 
     img.style.opacity = "1";
     img.dataset.loaded = "true";
@@ -321,9 +347,9 @@ async function loadGridImage(img) {
   }
 }
 
-// -----------------------------
-// Render gallery
-// -----------------------------
+// ==========================================
+// RENDER GALLERY
+// ==========================================
 
 function renderPhotos() {
   const query = $("search").value.trim().toLowerCase();
@@ -354,20 +380,26 @@ function renderPhotos() {
 
   setupImageObserver();
 
-  $("empty-state").hidden = visiblePhotos.length !== 0;
+  $("empty-state").hidden =
+    visiblePhotos.length !== 0;
 
   visiblePhotos.forEach((photo, index) => {
     const button = document.createElement("button");
 
     button.className = "photo-card";
     button.type = "button";
-    button.setAttribute("aria-label", `Open ${photo.name}`);
+
+    button.setAttribute(
+      "aria-label",
+      `Open ${photo.name}`
+    );
 
     const img = document.createElement("img");
 
     img.alt = photo.name;
     img.loading = index < 8 ? "eager" : "lazy";
     img.decoding = "async";
+
     img.dataset.sha = photo.sha;
 
     img.style.opacity = "0";
@@ -394,9 +426,9 @@ function renderPhotos() {
   });
 }
 
-// -----------------------------
-// Preload nearby photos
-// -----------------------------
+// ==========================================
+// PRELOAD NEXT PHOTO
+// ==========================================
 
 function preloadNeighbors() {
   if (!visiblePhotos.length) return;
@@ -405,23 +437,20 @@ function preloadNeighbors() {
     (currentIndex + 1) % visiblePhotos.length
   ];
 
-  const previous = visiblePhotos[
-    (currentIndex - 1 + visiblePhotos.length) % visiblePhotos.length
-  ];
-
-  // Load these in the background.
-  if (next) getPhotoUrl(next).catch(() => {});
-  if (previous) getPhotoUrl(previous).catch(() => {});
+  if (next) {
+    getPhotoUrl(next, "display").catch(() => {});
+  }
 }
 
-// -----------------------------
-// Fullscreen viewer
-// -----------------------------
+// ==========================================
+// FULLSCREEN PHOTO VIEWER
+// ==========================================
 
 async function openViewer(index) {
   currentIndex = index;
 
   $("viewer").hidden = false;
+
   document.body.style.overflow = "hidden";
 
   await updateViewer();
@@ -438,13 +467,17 @@ async function updateViewer() {
 
   img.alt = photo.name;
   img.style.opacity = "0";
+
   $("viewer-caption").textContent = photo.path;
 
   try {
-    const url = await getPhotoUrl(photo);
+    // Fullscreen uses larger WebP images.
+    const url = await getPhotoUrl(photo, "display");
 
-    // Ignore outdated image requests.
-    if (requestId !== viewerRequestId || $("viewer").hidden) {
+    if (
+      requestId !== viewerRequestId ||
+      $("viewer").hidden
+    ) {
       return;
     }
 
@@ -472,15 +505,16 @@ function closeViewer() {
   viewerRequestId++;
 
   $("viewer").hidden = true;
+
   document.body.style.overflow = "";
 
   $("viewer-image").removeAttribute("src");
   $("viewer-image").style.opacity = "0";
 }
 
-// -----------------------------
-// Navigation
-// -----------------------------
+// ==========================================
+// PHOTO NAVIGATION
+// ==========================================
 
 $("close-viewer").addEventListener("click", closeViewer);
 
@@ -488,7 +522,8 @@ $("previous-photo").addEventListener("click", () => {
   if (!visiblePhotos.length) return;
 
   currentIndex =
-    (currentIndex - 1 + visiblePhotos.length) % visiblePhotos.length;
+    (currentIndex - 1 + visiblePhotos.length) %
+    visiblePhotos.length;
 
   updateViewer();
 });
@@ -502,21 +537,24 @@ $("next-photo").addEventListener("click", () => {
   updateViewer();
 });
 
-// -----------------------------
-// Search and sorting
-// -----------------------------
+// ==========================================
+// SEARCH AND SORT
+// ==========================================
 
 $("search").addEventListener("input", renderPhotos);
+
 $("sort").addEventListener("change", renderPhotos);
 
-// -----------------------------
-// Keyboard navigation
-// -----------------------------
+// ==========================================
+// KEYBOARD NAVIGATION
+// ==========================================
 
 document.addEventListener("keydown", (event) => {
   if ($("viewer").hidden) return;
 
-  if (event.key === "Escape") closeViewer();
+  if (event.key === "Escape") {
+    closeViewer();
+  }
 
   if (event.key === "ArrowLeft") {
     $("previous-photo").click();
@@ -527,9 +565,9 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// -----------------------------
-// Touch navigation
-// -----------------------------
+// ==========================================
+// MOBILE SWIPE NAVIGATION
+// ==========================================
 
 $("viewer").addEventListener("touchstart", event => {
   touchStartX = event.changedTouches[0].screenX;
@@ -538,23 +576,30 @@ $("viewer").addEventListener("touchstart", event => {
 $("viewer").addEventListener("touchend", event => {
   if (touchStartX === null) return;
 
-  const dx = event.changedTouches[0].screenX - touchStartX;
+  const dx =
+    event.changedTouches[0].screenX - touchStartX;
 
   if (Math.abs(dx) > 55) {
-    (dx > 0 ? $("previous-photo") : $("next-photo")).click();
+    (
+      dx > 0
+        ? $("previous-photo")
+        : $("next-photo")
+    ).click();
   }
 
   touchStartX = null;
+
 }, { passive: true });
 
-// -----------------------------
-// Initialize
-// -----------------------------
+// ==========================================
+// INITIALIZATION
+// ==========================================
 
 (async function init() {
   try {
     await api("auth");
     await showGallery();
+
   } catch (_) {
     showLogin();
   }
